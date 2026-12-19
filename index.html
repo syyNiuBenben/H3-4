@@ -1,0 +1,1622 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>交期排期指挥台：总周期与缓冲压力推演</title>
+<style>
+  :root {
+    --bg: #07111d;
+    --bg2: #0a1727;
+    --panel: #0e1d30;
+    --panel2: #122640;
+    --panel3: #163050;
+    --line: rgba(120, 170, 230, 0.22);
+    --line-soft: rgba(120, 170, 230, 0.12);
+    --text: #e8f2ff;
+    --muted: #8ca6c6;
+    --cyan: #31d0e8;
+    --teal: #2dd4bf;
+    --amber: #f5a524;
+    --green: #2dd48f;
+    --orange: #ff8a3d;
+    --red: #ff5d6c;
+    --purple: #a78bfa;
+    --shadow: 0 16px 42px rgba(0, 0, 0, 0.35);
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+  html, body { width: 100%; overflow-x: hidden; }
+
+  body {
+    font-family: "PingFang SC", "Microsoft YaHei", system-ui, -apple-system, sans-serif;
+    background:
+      linear-gradient(rgba(49, 208, 232, 0.035) 1px, transparent 1px) 0 0 / 100% 28px,
+      linear-gradient(90deg, rgba(49, 208, 232, 0.035) 1px, transparent 1px) 0 0 / 28px 100%,
+      radial-gradient(circle at 12% 0%, #123154 0%, var(--bg) 45%, #040a13 100%);
+    color: var(--text);
+    min-height: 100vh;
+    padding: 22px 16px 64px;
+  }
+
+  .wrap { max-width: 1380px; margin: 0 auto; }
+
+  /* 顶栏 */
+  .topbar {
+    background: linear-gradient(180deg, rgba(18, 38, 64, 0.95), rgba(10, 23, 39, 0.96));
+    border: 1px solid var(--line);
+    border-radius: 20px;
+    padding: 20px 22px;
+    box-shadow: var(--shadow);
+    margin-bottom: 16px;
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-end;
+    gap: 16px;
+    flex-wrap: wrap;
+  }
+
+  .eyebrow {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 12px;
+    font-weight: 800;
+    letter-spacing: 0.08em;
+    color: var(--cyan);
+    background: rgba(49, 208, 232, 0.12);
+    border: 1px solid rgba(49, 208, 232, 0.38);
+    border-radius: 999px;
+    padding: 5px 11px;
+    margin-bottom: 10px;
+  }
+
+  h1 {
+    font-size: clamp(22px, 3vw, 32px);
+    font-weight: 900;
+    letter-spacing: -0.01em;
+    line-height: 1.25;
+    background: linear-gradient(90deg, #ffffff, #8cecff);
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+    margin-bottom: 8px;
+  }
+
+  .topbar p {
+    font-size: 13.5px;
+    color: var(--muted);
+    line-height: 1.7;
+    max-width: 760px;
+  }
+
+  .scenario-btns { display: flex; flex-wrap: wrap; gap: 8px; }
+
+  .scenario-btn {
+    border: 1px solid rgba(140, 190, 240, 0.35);
+    background: rgba(10, 25, 45, 0.75);
+    color: #cfe4ff;
+    border-radius: 10px;
+    padding: 9px 12px;
+    font-size: 12.5px;
+    font-weight: 800;
+    cursor: pointer;
+    min-height: 38px;
+    transition: 0.18s;
+  }
+
+  .scenario-btn:hover { border-color: var(--cyan); background: rgba(49, 208, 232, 0.15); }
+  .scenario-btn.active { background: linear-gradient(135deg, #0ea5c6, #2563eb); border-color: transparent; color: #fff; }
+
+  /* 状态条 */
+  .status-strip {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(135px, 1fr));
+    gap: 10px;
+    margin-bottom: 16px;
+  }
+
+  .stat {
+    background: linear-gradient(180deg, rgba(18, 38, 64, 0.92), rgba(11, 25, 44, 0.94));
+    border: 1px solid var(--line-soft);
+    border-radius: 14px;
+    padding: 10px 12px;
+    min-width: 0;
+  }
+
+  .stat span {
+    display: block;
+    font-size: 11.5px;
+    color: var(--muted);
+    margin-bottom: 4px;
+  }
+
+  .stat strong {
+    font-size: 15px;
+    font-weight: 900;
+    color: #fff;
+    font-variant-numeric: tabular-nums;
+    word-break: break-word;
+  }
+
+  .stat.highlight {
+    border-color: rgba(49, 208, 232, 0.5);
+    background: linear-gradient(180deg, rgba(10, 48, 72, 0.9), rgba(10, 30, 54, 0.96));
+  }
+
+  .stat.highlight strong { color: var(--cyan); font-size: 18px; }
+  .danger-text { color: var(--red) !important; }
+
+  .alert-green { color: var(--green) !important; }
+  .alert-yellow { color: #facc15 !important; }
+  .alert-orange { color: var(--orange) !important; }
+  .alert-red { color: var(--red) !important; }
+  .alert-pending { color: var(--muted) !important; }
+
+  /* 主布局 */
+  .layout {
+    display: grid;
+    grid-template-columns: 1.12fr 0.88fr;
+    gap: 16px;
+    align-items: start;
+  }
+
+  .col { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+
+  .card {
+    background: linear-gradient(180deg, rgba(16, 34, 58, 0.95), rgba(9, 21, 37, 0.97));
+    border: 1px solid var(--line);
+    border-radius: 18px;
+    padding: 16px;
+    box-shadow: var(--shadow);
+    min-width: 0;
+  }
+
+  .card-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+    margin-bottom: 12px;
+    padding-bottom: 10px;
+    border-bottom: 1px solid var(--line-soft);
+  }
+
+  .card-head h2 { font-size: 15.5px; font-weight: 900; color: #f3f9ff; }
+  .card-head .tag { font-size: 11.5px; color: var(--muted); }
+
+  .muted { color: var(--muted); font-size: 12.5px; line-height: 1.6; }
+
+  /* 供应商 */
+  .supplier-grid {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 10px;
+  }
+
+  .supplier-opt {
+    text-align: left;
+    border: 1px solid var(--line);
+    background: rgba(8, 22, 40, 0.72);
+    border-radius: 13px;
+    padding: 11px;
+    color: var(--text);
+    cursor: pointer;
+    transition: 0.18s;
+    min-height: 112px;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+
+  .supplier-opt:hover { border-color: rgba(49, 208, 232, 0.6); transform: translateY(-1px); }
+  .supplier-opt.active { border-color: var(--cyan); background: linear-gradient(180deg, rgba(10, 55, 80, 0.92), rgba(10, 31, 55, 0.96)); box-shadow: 0 0 18px rgba(49, 208, 232, 0.15); }
+
+  .sup-name { font-size: 13.5px; font-weight: 900; color: #fff; }
+  .sup-tag { font-size: 11.5px; color: var(--cyan); font-weight: 700; }
+  .sup-note { font-size: 11.5px; color: var(--muted); line-height: 1.45; flex: 1; }
+  .sup-fee { font-size: 11px; color: #fbbf24; font-weight: 700; }
+
+  /* 工序池 */
+  .pool-grid {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 9px;
+    margin-bottom: 10px;
+  }
+
+  .process-card {
+    text-align: left;
+    border: 1px solid rgba(125, 179, 255, 0.25);
+    background: rgba(8, 23, 42, 0.78);
+    border-radius: 12px;
+    padding: 11px;
+    color: var(--text);
+    cursor: pointer;
+    transition: 0.18s;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+    min-height: 54px;
+  }
+
+  .process-card:hover { border-color: var(--cyan); transform: translateY(-1px); }
+  .process-card.used { opacity: 0.32; pointer-events: none; }
+  .process-card.next { border-color: rgba(45, 212, 191, 0.65); background: rgba(10, 50, 55, 0.5); }
+  .process-card.shake { animation: shake 0.3s; }
+
+  @keyframes shake {
+    0%,100% { transform: translateX(0); }
+    25% { transform: translateX(-4px); }
+    75% { transform: translateX(4px); }
+  }
+
+  .pc-name { font-size: 13.5px; font-weight: 800; color: #f0f7ff; }
+  .pc-days { font-size: 12px; font-weight: 900; color: var(--amber); white-space: nowrap; }
+
+  .pool-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; }
+
+  .mini-btn {
+    border: 1px solid rgba(125, 179, 255, 0.3);
+    background: rgba(12, 32, 56, 0.85);
+    color: #cfe4ff;
+    border-radius: 9px;
+    padding: 8px 11px;
+    font-size: 12px;
+    font-weight: 800;
+    cursor: pointer;
+    min-height: 36px;
+  }
+
+  .mini-btn:hover { border-color: var(--cyan); background: rgba(49, 208, 232, 0.12); }
+  .mini-btn.primary { background: linear-gradient(135deg, #2563eb, #0891b2); border: none; color: #fff; }
+
+  .feedback {
+    min-height: 20px;
+    font-size: 12.5px;
+    font-weight: 700;
+    color: #fca5a5;
+    margin-bottom: 6px;
+  }
+
+  /* 甘特图 */
+  .gantt-scroll { overflow-x: auto; padding-bottom: 4px; }
+  .gantt-inner { min-width: 620px; }
+
+  .g-row {
+    display: grid;
+    grid-template-columns: 98px 1fr;
+    gap: 8px;
+    align-items: center;
+    margin-bottom: 7px;
+  }
+
+  .g-label {
+    font-size: 12px;
+    font-weight: 800;
+    color: #d8e8fb;
+    line-height: 1.3;
+  }
+
+  .g-label small {
+    display: block;
+    font-size: 10.5px;
+    font-weight: 500;
+    color: var(--muted);
+    margin-top: 2px;
+  }
+
+  .g-track {
+    position: relative;
+    height: 30px;
+    border-radius: 7px;
+    background:
+      repeating-linear-gradient(90deg, rgba(120,170,230,0.07) 0, rgba(120,170,230,0.07) 1px, transparent 1px, transparent 10%),
+      rgba(5, 14, 26, 0.7);
+    border: 1px solid var(--line-soft);
+    overflow: hidden;
+  }
+
+  .g-head .g-track { height: 26px; overflow: visible; background: rgba(5,14,26,0.5); }
+
+  .g-tick {
+    position: absolute;
+    top: 5px;
+    transform: translateX(-50%);
+    font-size: 10px;
+    color: var(--muted);
+    font-weight: 700;
+  }
+
+  .g-tick-red {
+    position: absolute;
+    top: 4px;
+    transform: translateX(-50%);
+    font-size: 10.5px;
+    font-weight: 900;
+    color: #ff8a94;
+    background: rgba(127, 29, 29, 0.65);
+    padding: 1px 4px;
+    border-radius: 4px;
+    white-space: nowrap;
+  }
+
+  .g-bar {
+    position: absolute;
+    top: 5px;
+    height: 20px;
+    border-radius: 5px;
+    font-size: 10.5px;
+    font-weight: 900;
+    color: #04111f;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    white-space: nowrap;
+    overflow: hidden;
+    padding: 0 3px;
+  }
+
+  .bar-process { background: linear-gradient(90deg, #2dd4bf, #38bdf8); }
+  .bar-rush { background: repeating-linear-gradient(45deg, #f5a524, #f5a524 6px, #ffd166 6px, #ffd166 12px); color: #2a1800; }
+  .bar-buf-mat { background: #3b82f6; color: #fff; }
+  .bar-buf-prod { background: #8b5cf6; color: #fff; }
+  .bar-buf-qc { background: #14b8a6; color: #03221f; }
+  .bar-buf-log { background: #64748b; color: #fff; }
+  .bar-logi { background: linear-gradient(90deg, #0ea5e9, #38bdf8); color: #031522; }
+  .bar-pierce { background: linear-gradient(90deg, #ef4444, #ff7b85); color: #fff; }
+
+  .g-redline {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    width: 2px;
+    background: #ff5d6c;
+    box-shadow: 0 0 8px rgba(255, 93, 108, 0.85);
+    z-index: 4;
+  }
+
+  .g-hint {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 11px;
+    color: #7e9cbd;
+    font-weight: 700;
+  }
+
+  /* 赶工控制 */
+  .rush-list {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 8px;
+    margin-top: 12px;
+  }
+
+  .rush-item {
+    background: rgba(8, 23, 42, 0.72);
+    border: 1px solid var(--line-soft);
+    border-radius: 10px;
+    padding: 9px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+
+  .rush-info { font-size: 12px; line-height: 1.4; }
+  .rush-info strong { color: #fff; display: block; font-size: 12.5px; }
+  .rush-info span { color: var(--muted); font-size: 10.5px; }
+
+  .rush-btns { display: flex; gap: 5px; }
+
+  .rush-btn {
+    border: 1px solid rgba(245, 165, 36, 0.55);
+    background: rgba(70, 44, 8, 0.55);
+    color: #ffd88a;
+    border-radius: 7px;
+    padding: 5px 8px;
+    font-size: 10.5px;
+    font-weight: 800;
+    cursor: pointer;
+  }
+
+  .rush-btn:hover { background: rgba(245, 165, 36, 0.25); }
+  .rush-btn:disabled { opacity: 0.32; pointer-events: none; }
+  .rush-btn.restore { border-color: rgba(140, 180, 220, 0.4); background: rgba(20, 40, 65, 0.65); color: #c6d9ee; }
+
+  /* 缓冲池 */
+  .buf-row {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    gap: 10px;
+    align-items: center;
+    padding: 11px;
+    border: 1px solid var(--line-soft);
+    border-radius: 12px;
+    background: rgba(7, 20, 36, 0.65);
+    margin-bottom: 9px;
+  }
+
+  .buf-row:last-child { margin-bottom: 0; }
+
+  .buf-name { font-size: 13px; font-weight: 900; color: #fff; display: flex; gap: 7px; align-items: center; flex-wrap: wrap; }
+  .buf-name .scope { font-size: 10px; font-weight: 700; color: var(--muted); background: rgba(255,255,255,0.06); border: 1px solid var(--line-soft); border-radius: 999px; padding: 2px 6px; }
+  .buf-desc { font-size: 11px; color: var(--muted); margin: 3px 0 4px; line-height: 1.45; }
+  .buf-status { font-size: 11.5px; font-weight: 800; }
+  .buf-status.ok { color: var(--green); }
+  .buf-status.warn { color: var(--amber); }
+  .buf-status.bad { color: var(--red); }
+  .buf-status.idle { color: #6f88a6; }
+
+  .buf-controls { display: flex; align-items: center; gap: 7px; }
+
+  .buf-btn {
+    width: 32px; height: 32px;
+    border-radius: 8px;
+    border: 1px solid rgba(125, 179, 255, 0.35);
+    background: rgba(14, 36, 62, 0.9);
+    color: #fff;
+    font-size: 17px;
+    font-weight: 900;
+    cursor: pointer;
+    line-height: 1;
+  }
+
+  .buf-btn:hover { border-color: var(--cyan); background: rgba(49, 208, 232, 0.16); }
+  .buf-btn:disabled { opacity: 0.3; pointer-events: none; }
+  .buf-num { min-width: 34px; text-align: center; font-size: 17px; font-weight: 900; color: var(--cyan); font-variant-numeric: tabular-nums; }
+
+  /* 异常卡 */
+  .events-grid {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 9px;
+  }
+
+  .event-card {
+    text-align: left;
+    border: 1px solid var(--line);
+    background: rgba(7, 20, 36, 0.65);
+    border-radius: 12px;
+    padding: 10px;
+    color: var(--text);
+    cursor: pointer;
+    transition: 0.18s;
+    min-height: 86px;
+  }
+
+  .event-card:hover { border-color: rgba(255, 138, 61, 0.65); }
+  .event-card.active { border-color: var(--red); background: linear-gradient(180deg, rgba(80, 18, 28, 0.7), rgba(38, 12, 20, 0.8)); box-shadow: 0 0 14px rgba(255, 93, 108, 0.16); }
+
+  .ev-head { display: flex; justify-content: space-between; gap: 6px; align-items: center; }
+  .ev-name { font-size: 12.8px; font-weight: 900; color: #fff; }
+  .ev-days { font-size: 12px; font-weight: 900; color: var(--amber); white-space: nowrap; }
+  .event-card.active .ev-days { color: #ff9ca5; }
+  .ev-desc { font-size: 10.8px; color: var(--muted); line-height: 1.45; margin: 4px 0; }
+  .ev-state { font-size: 10.5px; font-weight: 800; color: #7e9cbd; }
+  .event-card.active .ev-state { color: #ffb3ba; }
+
+  .event-tip {
+    margin-top: 10px;
+    padding: 9px 10px;
+    border-radius: 10px;
+    background: rgba(49, 208, 232, 0.08);
+    border: 1px dashed rgba(49, 208, 232, 0.3);
+    font-size: 11.5px;
+    color: #bfe9f5;
+    line-height: 1.55;
+    min-height: 38px;
+  }
+
+  /* 计算面板 */
+  .calc-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 9px;
+    margin-bottom: 12px;
+  }
+
+  .calc-box {
+    background: rgba(6, 18, 33, 0.7);
+    border: 1px solid var(--line-soft);
+    border-radius: 12px;
+    padding: 10px 11px;
+  }
+
+  .calc-box .k { font-size: 11.5px; color: var(--muted); margin-bottom: 4px; }
+  .calc-box .v { font-size: 20px; font-weight: 900; color: #fff; font-variant-numeric: tabular-nums; }
+  .calc-box .v.cyan { color: var(--cyan); }
+  .calc-box .v.red { color: var(--red); }
+  .calc-box .v.green { color: var(--green); }
+
+  .ship-big {
+    background: linear-gradient(180deg, rgba(10, 48, 72, 0.82), rgba(9, 27, 48, 0.94));
+    border: 1px solid rgba(49, 208, 232, 0.45);
+    border-radius: 14px;
+    padding: 13px;
+    margin-bottom: 12px;
+  }
+
+  .ship-big .k { font-size: 11.5px; color: var(--muted); }
+  .ship-big .v { font-size: clamp(32px, 4vw, 44px); font-weight: 900; color: var(--cyan); line-height: 1.1; font-variant-numeric: tabular-nums; }
+  .ship-big .formula { font-size: 11.5px; color: #b8d7ee; line-height: 1.55; margin-top: 6px; word-break: break-word; }
+
+  .meter-wrap { margin-bottom: 12px; }
+  .meter-label { display: flex; justify-content: space-between; font-size: 11.5px; color: var(--muted); margin-bottom: 5px; }
+  .meter {
+    position: relative;
+    height: 18px;
+    border-radius: 999px;
+    background: rgba(255,255,255,0.08);
+    overflow: visible;
+  }
+  .meter-fill { height: 100%; border-radius: 999px; transition: width 0.25s ease; background: linear-gradient(90deg, #16a34a, #2dd48f); max-width: 100%; }
+  .meter-fill.yellow { background: linear-gradient(90deg, #ca8a04, #facc15); }
+  .meter-fill.orange { background: linear-gradient(90deg, #ea580c, #ff8a3d); }
+  .meter-fill.red { background: linear-gradient(90deg, #dc2626, #ff5d6c); }
+  .meter-fill.pending { background: #475569; }
+  .meter-limit {
+    position: absolute;
+    top: -5px;
+    bottom: -5px;
+    width: 2px;
+    background: #fff;
+    box-shadow: 0 0 8px rgba(255,255,255,0.9);
+    z-index: 3;
+  }
+  .meter-limit span {
+    position: absolute;
+    top: -19px;
+    left: 50%;
+    transform: translateX(-50%);
+    font-size: 10px;
+    font-weight: 900;
+    color: #fff;
+    background: #b91c1c;
+    padding: 1px 5px;
+    border-radius: 4px;
+    white-space: nowrap;
+  }
+
+  .alert-box {
+    border-radius: 13px;
+    padding: 12px;
+    margin-bottom: 12px;
+    border: 1px solid transparent;
+    font-size: 12.5px;
+    line-height: 1.6;
+  }
+
+  .alert-box.pending { background: rgba(71,85,105,0.25); border-color: rgba(148,163,184,0.35); color: #cbd5e1; }
+  .alert-box.green { background: rgba(16,185,129,0.13); border-color: rgba(45,212,143,0.45); color: #b9f6dd; }
+  .alert-box.yellow { background: rgba(250,204,21,0.11); border-color: rgba(250,204,21,0.45); color: #fde68a; }
+  .alert-box.orange { background: rgba(255,138,61,0.13); border-color: rgba(255,138,61,0.48); color: #ffd0ae; }
+  .alert-box.red { background: rgba(255,93,108,0.14); border-color: rgba(255,93,108,0.5); color: #ffc2c8; }
+
+  .alert-box strong { display: block; font-size: 14px; font-weight: 900; margin-bottom: 4px; color: inherit; }
+  .alert-badge {
+    display: inline-block;
+    margin-top: 6px;
+    padding: 2px 8px;
+    border-radius: 999px;
+    font-size: 10.5px;
+    font-weight: 900;
+    border: 1px solid currentColor;
+  }
+
+  .conclusion-box, .question-box, .challenge-box, .quiz-box {
+    background: rgba(6, 18, 33, 0.66);
+    border: 1px solid var(--line-soft);
+    border-radius: 13px;
+    padding: 12px;
+    margin-bottom: 12px;
+  }
+
+  .conclusion-box:last-child, .challenge-box:last-child, .quiz-box:last-child { margin-bottom: 0; }
+
+  .box-title { font-size: 12px; font-weight: 900; letter-spacing: 0.04em; color: var(--cyan); margin-bottom: 7px; }
+  .conclusion-text { font-size: 12.5px; line-height: 1.7; color: #d5e6f8; }
+  .question-list { list-style: none; display: flex; flex-direction: column; gap: 6px; }
+  .question-list li { font-size: 12px; line-height: 1.55; color: #c8dcf0; padding-left: 18px; position: relative; }
+  .question-list li::before { content: "？"; position: absolute; left: 0; top: 0; color: var(--amber); font-weight: 900; }
+
+  .stars { font-size: 24px; letter-spacing: 4px; color: #fbbf24; margin-bottom: 6px; line-height: 1; }
+  .challenge-list { list-style: none; display: flex; flex-direction: column; gap: 6px; }
+  .challenge-list li { font-size: 12px; line-height: 1.5; color: #c8dcf0; }
+  .challenge-list li.ok { color: #9ff0cd; }
+  .challenge-list li.no { color: #ffb3ba; }
+
+  .quiz-box h4 { font-size: 12.5px; line-height: 1.55; color: #eef7ff; margin-bottom: 8px; }
+  .quiz-opts { display: flex; flex-direction: column; gap: 6px; }
+  .quiz-opt {
+    text-align: left;
+    border: 1px solid var(--line);
+    background: rgba(12, 32, 56, 0.78);
+    color: #d8e8fb;
+    border-radius: 9px;
+    padding: 9px 10px;
+    font-size: 12.5px;
+    font-weight: 700;
+    cursor: pointer;
+    line-height: 1.45;
+  }
+  .quiz-opt:hover { border-color: var(--cyan); }
+  .quiz-fb { margin-top: 8px; font-size: 12px; line-height: 1.55; font-weight: 700; min-height: 18px; }
+
+  .logi-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+    background: rgba(6, 18, 33, 0.66);
+    border: 1px solid var(--line-soft);
+    border-radius: 11px;
+    padding: 9px 10px;
+    margin-bottom: 12px;
+    font-size: 12px;
+    color: #cfe4ff;
+    flex-wrap: wrap;
+  }
+  .logi-ctrl { display: flex; align-items: center; gap: 7px; }
+  .logi-val { min-width: 44px; text-align: center; font-weight: 900; color: var(--cyan); font-size: 15px; }
+
+  /* 响应式 */
+  @media (max-width: 1060px) {
+    .layout { grid-template-columns: 1fr; }
+  }
+
+  @media (max-width: 700px) {
+    body { padding: 14px 10px 42px; }
+    .topbar { padding: 16px; border-radius: 16px; }
+    .card { padding: 13px; border-radius: 15px; }
+    .supplier-grid { grid-template-columns: 1fr; }
+    .pool-grid { grid-template-columns: 1fr; }
+    .rush-list { grid-template-columns: 1fr; }
+    .events-grid { grid-template-columns: 1fr; }
+    .calc-grid { grid-template-columns: 1fr; }
+    .g-row { grid-template-columns: 84px 1fr; }
+    .g-label { font-size: 11px; }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="topbar">
+    <div>
+      <div class="eyebrow">项目三 · 任务四 · 二（一）交期构成与计算公式</div>
+      <h1>交期排期指挥台</h1>
+      <p>总周期 = 各环节标准时间之和 + 缓冲时间。选择供应商方案、拼装工序、分配四类缓冲、触发异常事件并做赶工决策，实时观察是否守住“35天内具备出货条件”的红线。</p>
+    </div>
+    <div class="scenario-btns">
+      <button class="scenario-btn active" data-sc="baseline">工单标准排期</button>
+      <button class="scenario-btn" data-sc="peak">旺季爆单</button>
+      <button class="scenario-btn" data-sc="rush">快反抢窗口</button>
+      <button class="scenario-btn" data-sc="drill">缓冲演练</button>
+    </div>
+  </header>
+
+  <div class="status-strip" id="statusStrip"></div>
+
+  <div class="layout">
+    <!-- 左栏 -->
+    <div class="col">
+      <section class="card">
+        <div class="card-head">
+          <h2>① 供应商方案</h2>
+          <span class="tag">切换后工序基准天数与加急费同步变化</span>
+        </div>
+        <div class="supplier-grid" id="supplierGrid"></div>
+      </section>
+
+      <section class="card">
+        <div class="card-head">
+          <h2>② 工序卡牌拼装</h2>
+          <span class="tag">按正确顺序点击加入排期</span>
+        </div>
+        <div class="muted" style="margin-bottom:8px;">
+          正确顺序：订单确认 → 物料采购 → 生产排期 → 加工组装 → 质量检验 → 包装入库。
+        </div>
+        <div class="feedback" id="feedback"></div>
+        <div class="pool-grid" id="poolGrid"></div>
+        <div class="pool-actions">
+          <button class="mini-btn primary" onclick="fillAll()">一键排满</button>
+          <button class="mini-btn" onclick="undoLast()">撤回最后一道</button>
+          <button class="mini-btn" onclick="clearSequence()">清空排期</button>
+        </div>
+      </section>
+
+      <section class="card">
+        <div class="card-head">
+          <h2>③ 排期甘特图与赶工控制</h2>
+          <span class="tag">红线：35天具备出货条件</span>
+        </div>
+        <div class="gantt-scroll">
+          <div class="gantt-inner" id="ganttInner"></div>
+        </div>
+        <div class="card-head" style="margin-top:14px;margin-bottom:8px;padding-bottom:8px;">
+          <h2 style="font-size:13.5px;">单工序赶工压缩</h2>
+          <span class="tag">每赶工1天增加加急费，可还原</span>
+        </div>
+        <div class="rush-list" id="rushList"></div>
+      </section>
+    </div>
+
+    <!-- 右栏 -->
+    <div class="col">
+      <section class="card">
+        <div class="card-head">
+          <h2>④ 缓冲池分配</h2>
+          <span class="tag">缓冲用于吸收异常，不是凭空增加时间</span>
+        </div>
+        <div id="bufferList"></div>
+      </section>
+
+      <section class="card">
+        <div class="card-head">
+          <h2>⑤ 异常事件推演</h2>
+          <span class="tag">点击启用/停用，可叠加</span>
+        </div>
+        <div class="events-grid" id="eventsGrid"></div>
+        <div class="pool-actions" style="margin-top:10px;margin-bottom:0;">
+          <button class="mini-btn" onclick="randomEvents()">随机触发突发异常</button>
+          <button class="mini-btn" onclick="clearEvents()">清除全部异常</button>
+        </div>
+        <div class="event-tip" id="eventTip"></div>
+      </section>
+
+      <section class="card">
+        <div class="card-head">
+          <h2>⑥ 交期审核与工单结论</h2>
+          <span class="tag">对照公司要求：35天</span>
+        </div>
+
+        <div class="calc-grid">
+          <div class="calc-box">
+            <div class="k">有效标准时间合计</div>
+            <div class="v" id="stdVal">0 天</div>
+          </div>
+          <div class="calc-box">
+            <div class="k">生产缓冲合计</div>
+            <div class="v cyan" id="prodBufVal">0 天</div>
+          </div>
+          <div class="calc-box">
+            <div class="k">生产异常击穿</div>
+            <div class="v red" id="pierceVal">0 天</div>
+          </div>
+          <div class="calc-box">
+            <div class="k">加急成本</div>
+            <div class="v" id="rushCostVal">€0</div>
+          </div>
+        </div>
+
+        <div class="ship-big">
+          <div class="k">预计出货周期（具备出货条件）</div>
+          <div class="v" id="shipVal">—</div>
+          <div class="formula" id="shipFormula">请先完成全部6道工序排期。</div>
+        </div>
+
+        <div class="meter-wrap">
+          <div class="meter-label">
+            <span>35天红线进度</span>
+            <span id="meterRight">待排满</span>
+          </div>
+          <div class="meter">
+            <div class="meter-fill pending" id="meterFill" style="width:0%"></div>
+            <div class="meter-limit" style="left:70%"><span>35天</span></div>
+          </div>
+        </div>
+
+        <div class="logi-row">
+          <div>物流运输与签收扩展（仅计入全链路）</div>
+          <div class="logi-ctrl">
+            <button class="buf-btn" onclick="changeLogistics(-1)">−</button>
+            <div class="logi-val" id="logiVal">7 天</div>
+            <button class="buf-btn" onclick="changeLogistics(1)">＋</button>
+          </div>
+        </div>
+
+        <div class="calc-box" style="margin-bottom:12px;">
+          <div class="k">客户签收全链路总周期</div>
+          <div class="v cyan" id="fullVal">—</div>
+          <div class="formula" id="fullFormula" style="margin-top:5px;color:var(--muted);font-size:11.5px;"></div>
+        </div>
+
+        <div class="alert-box pending" id="alertBox">
+          <strong>待排满</strong>
+          <div id="alertDesc">完成6道工序排期后显示交期预警等级与处理方式。</div>
+          <span class="alert-badge" id="alertBadge" style="display:none;"></span>
+        </div>
+
+        <div class="conclusion-box">
+          <div class="box-title">工单结论摘要</div>
+          <div class="conclusion-text" id="conclusionText"></div>
+        </div>
+
+        <div class="question-box">
+          <div class="box-title">需要进一步确认的问题</div>
+          <ul class="question-list" id="questionList"></ul>
+        </div>
+
+        <div class="challenge-box">
+          <div class="box-title">课堂挑战：守住35天红线并合理用缓冲</div>
+          <div class="stars" id="stars">☆☆☆</div>
+          <ul class="challenge-list" id="challengeList"></ul>
+        </div>
+
+        <div class="quiz-box">
+          <h4>随堂判断：6道工序标准合计28天，生产缓冲4天，物流运输7天，物流缓冲1天，无异常。出货周期与客户签收全链路总周期分别是？</h4>
+          <div class="quiz-opts">
+            <button class="quiz-opt" onclick="checkQuiz(false)">A. 32天 / 39天</button>
+            <button class="quiz-opt" onclick="checkQuiz(true)">B. 32天 / 40天</button>
+            <button class="quiz-opt" onclick="checkQuiz(false)">C. 28天 / 40天</button>
+          </div>
+          <div class="quiz-fb" id="quizFb"></div>
+        </div>
+      </section>
+    </div>
+  </div>
+</div>
+
+<script>
+  const processOrder = [
+    { id: 'order', name: '订单确认' },
+    { id: 'material', name: '物料采购' },
+    { id: 'schedule', name: '生产排期' },
+    { id: 'assemble', name: '加工组装' },
+    { id: 'qc', name: '质量检验' },
+    { id: 'pack', name: '包装入库' }
+  ];
+
+  const suppliers = {
+    A: {
+      code: 'A',
+      name: 'A 标准工厂',
+      tag: '均衡型 · 工单基准',
+      note: '标准工期28天，交期与加急费用均衡，适合作为基准方案。',
+      rushFee: 80,
+      base: { order: 2, material: 6, schedule: 3, assemble: 12, qc: 3, pack: 2 }
+    },
+    B: {
+      code: 'B',
+      name: 'B 低价慢交期',
+      tag: '低价型 · 交期偏长',
+      note: '采购单价低，但标准工期38天，本身已超过35天要求，需赶工或调整。',
+      rushFee: 60,
+      base: { order: 3, material: 9, schedule: 4, assemble: 15, qc: 4, pack: 3 }
+    },
+    C: {
+      code: 'C',
+      name: 'C 快反加急',
+      tag: '快反型 · 费用偏高',
+      note: '标准工期19天，支持小单快反，但基础采购成本与加急费更高。',
+      rushFee: 130,
+      base: { order: 1, material: 4, schedule: 2, assemble: 9, qc: 2, pack: 1 }
+    }
+  };
+
+  const eventDefs = [
+    { id: 'matDelay', name: '物料延迟', days: 2, cat: 'material', desc: '供应商备料或来料推迟' },
+    { id: 'processAdj', name: '工艺调整', days: 2, cat: 'prod', desc: '设计或工艺临时变更' },
+    { id: 'equipFail', name: '设备故障', days: 2, cat: 'prod', desc: '关键设备停机维修' },
+    { id: 'qcRework', name: '质检返工', days: 3, cat: 'qc', desc: '抽检不合格返工' },
+    { id: 'peakCrowd', name: '旺季排产拥挤', days: 3, cat: 'prod', desc: '工厂订单集中排产延后' },
+    { id: 'logDelay', name: '物流延误', days: 2, cat: 'log', desc: '订舱或干线运输延误' }
+  ];
+
+  const bufferDefs = [
+    { id: 'material', name: '物料缓冲', desc: '吸收物料延迟、备料推迟', scope: '计入出货周期', max: 6 },
+    { id: 'prod', name: '生产缓冲', desc: '吸收工艺调整、设备故障、旺季拥挤', scope: '计入出货周期', max: 6 },
+    { id: 'qc', name: '质检缓冲', desc: '吸收抽检不合格、返工', scope: '计入出货周期', max: 6 },
+    { id: 'log', name: '物流缓冲', desc: '吸收订舱、干线运输延误', scope: '仅计入全链路', max: 4 }
+  ];
+
+  const catNames = { material: '物料缓冲', prod: '生产缓冲', qc: '质检缓冲', log: '物流缓冲' };
+
+  const REQUIREMENT = 35;
+
+  let state = {
+    supplier: 'A',
+    sequence: [],
+    rush: {},
+    buffers: { material: 2, prod: 1, qc: 1, log: 1 },
+    events: {},
+    logisticsDays: 7,
+    tip: ''
+  };
+
+  let currentScenario = 'baseline';
+
+  /* ========== 基础工具 ========== */
+  function clamp(v, min, max) { return Math.min(max, Math.max(min, v)); }
+
+  function shuffle(arr) {
+    const a = [...arr];
+    for (let i = a.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [a[i], a[j]] = [a[j], a[i]];
+    }
+    return a;
+  }
+
+  function baseOf(pid) {
+    return suppliers[state.supplier].base[pid];
+  }
+
+  function maxRushOf(pid) {
+    return Math.max(0, Math.min(2, baseOf(pid) - 1));
+  }
+
+  function effectiveDays(pid) {
+    const r = Math.min(state.rush[pid] || 0, maxRushOf(pid));
+    return Math.max(1, baseOf(pid) - r);
+  }
+
+  /* ========== 核心计算 ========== */
+  function getMetrics() {
+    const sup = suppliers[state.supplier];
+    const eff = {};
+    let std = 0;
+    let rushCount = 0;
+
+    processOrder.forEach(p => {
+      const r = state.sequence.includes(p.id) ? Math.min(state.rush[p.id] || 0, maxRushOf(p.id)) : 0;
+      eff[p.id] = Math.max(1, sup.base[p.id] - r);
+      if (state.sequence.includes(p.id)) {
+        std += eff[p.id];
+        rushCount += r;
+      }
+    });
+
+    const need = { material: 0, prod: 0, qc: 0, log: 0 };
+    eventDefs.forEach(e => {
+      if (state.events[e.id]) need[e.cat] += e.days;
+    });
+
+    const absorb = {};
+    const pierce = {};
+    ['material', 'prod', 'qc', 'log'].forEach(c => {
+      absorb[c] = Math.min(need[c], state.buffers[c]);
+      pierce[c] = Math.max(0, need[c] - state.buffers[c]);
+    });
+
+    const prodBuffer = state.buffers.material + state.buffers.prod + state.buffers.qc;
+    const prodPierce = pierce.material + pierce.prod + pierce.qc;
+
+    const shipping = std + prodBuffer + prodPierce;
+    const full = shipping + state.logisticsDays + state.buffers.log + pierce.log;
+
+    const rushCost = rushCount * sup.rushFee;
+    const complete = state.sequence.length === processOrder.length;
+
+    return {
+      sup, eff, std, rushCount, rushCost,
+      need, absorb, pierce,
+      prodBuffer, prodPierce,
+      shipping, full, complete
+    };
+  }
+
+  function getAlert(m) {
+    if (!m.complete) {
+      return {
+        code: 'pending', short: '待排满', cls: 'pending',
+        title: '待排满',
+        desc: '完成6道工序排期后显示交期预警等级与处理方式。',
+        strategy: '请先完成全部6道工序排期。',
+        over: 0
+      };
+    }
+
+    const s = m.shipping;
+    if (s <= REQUIREMENT) {
+      return {
+        code: 'green', short: '绿色正常', cls: 'green',
+        title: '绿色正常：可以按期交付',
+        desc: `预计出货周期 ${s} 天，未超过35天要求。`,
+        strategy: '继续保持，定期核查关键里程碑。',
+        over: 0
+      };
+    }
+
+    const over = s - REQUIREMENT;
+    if (over <= 2) {
+      return {
+        code: 'yellow', short: '黄色预警', cls: 'yellow',
+        title: `黄色预警：轻微延误 ${over} 天`,
+        desc: `预计出货周期 ${s} 天，超出要求 ${over} 天。`,
+        strategy: '关注跟踪，提醒供应商改进。',
+        over
+      };
+    }
+    if (over <= 5) {
+      return {
+        code: 'orange', short: '橙色预警', cls: 'orange',
+        title: `橙色预警：可能延误 ${over} 天`,
+        desc: `预计出货周期 ${s} 天，超出要求 ${over} 天。`,
+        strategy: '加强跟踪，提供资源支持，评估赶工或调整排期。',
+        over
+      };
+    }
+    return {
+      code: 'red', short: '红色预警', cls: 'red',
+      title: `红色预警：严重延误 ${over} 天`,
+      desc: `预计出货周期 ${s} 天，超出要求 ${over} 天。`,
+      strategy: '立即介入，调整方案（赶工、换供应商或调整销售窗口）。',
+      over
+    };
+  }
+
+  /* ========== 渲染：顶部状态 ========== */
+  function renderStatus(m) {
+    const a = getAlert(m);
+    const html = `
+      <div class="stat"><span>供应商方案</span><strong>${m.sup.name}</strong></div>
+      <div class="stat"><span>有效标准合计</span><strong>${m.std} 天</strong></div>
+      <div class="stat"><span>生产缓冲</span><strong>${m.prodBuffer} 天</strong></div>
+      <div class="stat"><span>生产异常击穿</span><strong class="${m.prodPierce > 0 ? 'danger-text' : ''}">${m.prodPierce} 天</strong></div>
+      <div class="stat highlight"><span>预计出货周期</span><strong>${m.complete ? m.shipping + ' 天' : '待排满'}</strong></div>
+      <div class="stat"><span>预警等级</span><strong class="alert-${a.code}">${a.short}</strong></div>
+      <div class="stat"><span>加急费</span><strong>€${m.rushCost}</strong></div>
+    `;
+    document.getElementById('statusStrip').innerHTML = html;
+  }
+
+  /* ========== 渲染：供应商 ========== */
+  function renderSuppliers() {
+    const html = Object.values(suppliers).map(s => {
+      const std = Object.values(s.base).reduce((a, b) => a + b, 0);
+      return `
+        <button class="supplier-opt ${state.supplier === s.code ? 'active' : ''}" onclick="setSupplier('${s.code}')">
+          <div class="sup-name">${s.name}</div>
+          <div class="sup-tag">${s.tag} · 标准 ${std} 天</div>
+          <div class="sup-note">${s.note}</div>
+          <div class="sup-fee">加急费 €${s.rushFee}/天/工序</div>
+        </button>
+      `;
+    }).join('');
+    document.getElementById('supplierGrid').innerHTML = html;
+  }
+
+  /* ========== 渲染：工序池 ========== */
+  function renderPool() {
+    const next = processOrder[state.sequence.length];
+    const html = processOrder.map(p => {
+      const used = state.sequence.includes(p.id);
+      const isNext = next && next.id === p.id && !used;
+      const days = effectiveDays(p.id);
+      return `
+        <button class="process-card ${used ? 'used' : ''} ${isNext ? 'next' : ''}" id="card-${p.id}" onclick="addProcess('${p.id}')">
+          <span class="pc-name">${p.name}</span>
+          <span class="pc-days">${baseOf(p.id)} 天</span>
+        </button>
+      `;
+    }).join('');
+    document.getElementById('poolGrid').innerHTML = html;
+  }
+
+  /* ========== 渲染：甘特图 ========== */
+  function renderGantt(m) {
+    const maxDay = Math.max(50, Math.ceil((m.full + 8) / 10) * 10);
+    const pct = d => clamp((d / maxDay) * 100, 0, 100);
+    const redPct = pct(REQUIREMENT);
+
+    let ticks = '';
+    for (let d = 0; d <= maxDay; d += 10) {
+      ticks += `<span class="g-tick" style="left:${pct(d)}%">${d}</span>`;
+    }
+
+    const redLine = `<div class="g-redline" style="left:${redPct}%"></div>`;
+    const bar = (left, label, days, cls) => {
+      if (days <= 0) return '';
+      const l = pct(left);
+      const w = pct(days);
+      const showText = w >= 4.2;
+      return `<div class="g-bar ${cls}" style="left:${l}%;width:${Math.max(w, 0.8)}%" title="${label} ${days}天">${showText ? label + ' ' + days + '天' : ''}</div>`;
+    };
+
+    let html = `
+      <div class="g-row g-head">
+        <div class="g-label">天数刻度</div>
+        <div class="g-track">
+          ${ticks}
+          <span class="g-tick-red" style="left:${redPct}%">35天红线</span>
+        </div>
+      </div>
+    `;
+
+    let cum = 0;
+    processOrder.forEach(p => {
+      if (!state.sequence.includes(p.id)) return;
+      const days = m.eff[p.id];
+      const rushed = (state.rush[p.id] || 0) > 0;
+      html += `
+        <div class="g-row">
+          <div class="g-label">${p.name}<small>${days}天${rushed ? ' · 已赶工' : ''}</small></div>
+          <div class="g-track">
+            ${bar(cum, p.name, days, rushed ? 'bar-rush' : 'bar-process')}
+            ${redLine}
+          </div>
+        </div>
+      `;
+      cum += days;
+    });
+
+    if (state.sequence.length < processOrder.length) {
+      html += `
+        <div class="g-row">
+          <div class="g-label">待排工序</div>
+          <div class="g-track">
+            <div class="g-hint">还需按顺序排入 ${processOrder.length - state.sequence.length} 道工序</div>
+            ${redLine}
+          </div>
+        </div>
+      `;
+    } else {
+      // 生产缓冲与击穿
+      let prodHtml = '';
+      let b = cum;
+      const segs = [
+        ['物料', state.buffers.material, 'bar-buf-mat'],
+        ['生产', state.buffers.prod, 'bar-buf-prod'],
+        ['质检', state.buffers.qc, 'bar-buf-qc']
+      ];
+      segs.forEach(([label, days, cls]) => {
+        if (days > 0) {
+          prodHtml += bar(b, label + '缓冲', days, cls);
+          b += days;
+        }
+      });
+      if (m.prodPierce > 0) {
+        prodHtml += bar(b, '异常击穿', m.prodPierce, 'bar-pierce');
+        b += m.prodPierce;
+      }
+      html += `
+        <div class="g-row">
+          <div class="g-label">生产缓冲段<small>物料+生产+质检</small></div>
+          <div class="g-track">
+            ${prodHtml || '<div class="g-hint">生产缓冲为0</div>'}
+            ${redLine}
+          </div>
+        </div>
+      `;
+
+      // 物流与签收
+      let logHtml = '';
+      let lb = b;
+      logHtml += bar(lb, '物流运输', state.logisticsDays, 'bar-logi');
+      lb += state.logisticsDays;
+      if (state.buffers.log > 0) {
+        logHtml += bar(lb, '物流缓冲', state.buffers.log, 'bar-buf-log');
+        lb += state.buffers.log;
+      }
+      if (m.pierce.log > 0) {
+        logHtml += bar(lb, '物流击穿', m.pierce.log, 'bar-pierce');
+        lb += m.pierce.log;
+      }
+      html += `
+        <div class="g-row">
+          <div class="g-label">物流与签收<small>仅全链路</small></div>
+          <div class="g-track">
+            ${logHtml}
+            ${redLine}
+          </div>
+        </div>
+      `;
+    }
+
+    document.getElementById('ganttInner').innerHTML = html;
+  }
+
+  /* ========== 渲染：赶工控制 ========== */
+  function renderRushList(m) {
+    const selected = processOrder.filter(p => state.sequence.includes(p.id));
+    if (!selected.length) {
+      document.getElementById('rushList').innerHTML = '<div class="muted">排入工序后，可在这里对单道工序赶工压缩1天。</div>';
+      return;
+    }
+
+    const html = selected.map(p => {
+      const r = state.rush[p.id] || 0;
+      const max = maxRushOf(p.id);
+      const base = baseOf(p.id);
+      const eff = m.eff[p.id];
+      const fee = m.sup.rushFee;
+      const canRush = r < max && eff > 1;
+
+      return `
+        <div class="rush-item">
+          <div class="rush-info">
+            <strong>${p.name}</strong>
+            <span>基准 ${base}天 → 有效 ${eff}天${r ? ' · 已赶工' + r + '次' : ''}</span>
+          </div>
+          <div class="rush-btns">
+            <button class="rush-btn" onclick="rushProcess('${p.id}')" ${canRush ? '' : 'disabled'}>
+              ${base <= 1 ? '已最短' : `赶工-1天 €${fee}`}
+            </button>
+            <button class="rush-btn restore" onclick="restoreProcess('${p.id}')" ${r === 0 ? 'disabled' : ''}>还原</button>
+          </div>
+        </div>
+      `;
+    }).join('');
+
+    document.getElementById('rushList').innerHTML = html;
+  }
+
+  /* ========== 渲染：缓冲池 ========== */
+  function renderBuffers(m) {
+    const html = bufferDefs.map(b => {
+      const buf = state.buffers[b.id];
+      const need = m.need[b.id];
+      const absorb = m.absorb[b.id];
+      const pierce = m.pierce[b.id];
+
+      let statusCls = 'idle';
+      let statusText = `异常需求 0天 · 缓冲 ${buf}天 · 当前无异常`;
+
+      if (need > 0) {
+        if (pierce === 0) {
+          statusCls = 'ok';
+          statusText = `异常需求 ${need}天 · 缓冲 ${buf}天 · 完全吸收（剩余 ${buf - need}天）`;
+        } else {
+          statusCls = 'bad';
+          statusText = `异常需求 ${need}天 · 缓冲 ${buf}天 · 吸收 ${absorb}天，击穿 ${pierce}天`;
+        }
+      }
+
+      return `
+        <div class="buf-row">
+          <div>
+            <div class="buf-name">${b.name}<span class="scope">${b.scope}</span></div>
+            <div class="buf-desc">${b.desc}</div>
+            <div class="buf-status ${statusCls}">${statusText}</div>
+          </div>
+          <div class="buf-controls">
+            <button class="buf-btn" onclick="changeBuffer('${b.id}', -1)" ${buf <= 0 ? 'disabled' : ''}>−</button>
+            <div class="buf-num">${buf}</div>
+            <button class="buf-btn" onclick="changeBuffer('${b.id}', 1)" ${buf >= b.max ? 'disabled' : ''}>＋</button>
+          </div>
+        </div>
+      `;
+    }).join('');
+    document.getElementById('bufferList').innerHTML = html;
+  }
+
+  /* ========== 渲染：异常事件 ========== */
+  function renderEvents(m) {
+    const html = eventDefs.map(e => {
+      const active = !!state.events[e.id];
+      const catNeed = m.need[e.cat];
+      const catBuf = state.buffers[e.cat];
+      let catHint = '';
+      if (active) {
+        catHint = catNeed <= catBuf ? ' · 可被缓冲吸收' : ' · 超出缓冲将击穿';
+      }
+
+      return `
+        <button class="event-card ${active ? 'active' : ''}" onclick="toggleEvent('${e.id}')">
+          <div class="ev-head">
+            <span class="ev-name">${e.name}</span>
+            <span class="ev-days">+${e.days}天</span>
+          </div>
+          <div class="ev-desc">${e.desc} · 消耗${catNames[e.cat]}</div>
+          <div class="ev-state">${active ? '已启用' + catHint : '未启用（点击启用）'}</div>
+        </button>
+      `;
+    }).join('');
+    document.getElementById('eventsGrid').innerHTML = html;
+
+    document.getElementById('eventTip').textContent = state.tip ||
+      '点击异常卡启用/停用，模拟物料、工艺、质检与物流波动；缓冲不足的部分会成为“击穿”并拉长周期。';
+  }
+
+  /* ========== 渲染：计算与结论 ========== */
+  function buildQuestions() {
+    const qs = [];
+    if (state.events.matDelay) qs.push('物料最晚到位日？是否有替代料或分批到料方案？');
+    if (state.events.processAdj) qs.push('工艺调整是否已完成确认？会否影响模具、夹具或良率？');
+    if (state.events.equipFail) qs.push('故障设备何时恢复？是否有备用产线或外协方案？');
+    if (state.events.qcRework) qs.push('返工上限和复检标准是什么？补货、赔偿与责任如何约定？');
+    if (state.events.peakCrowd) qs.push('工厂当前排产档期是否已锁定？能否预留优先产线？');
+    if (state.events.logDelay) qs.push('订舱与干线时效是否确认？是否有备用物流渠道？');
+    if (!qs.length) qs.push('样品确认日、物料到位日、排产档期、质检标准和延期处理方式是否已书面确认？');
+    return qs;
+  }
+
+  function renderCalc(m) {
+    const alert = getAlert(m);
+
+    document.getElementById('stdVal').textContent = m.std + ' 天';
+    document.getElementById('prodBufVal').textContent = m.prodBuffer + ' 天';
+    document.getElementById('pierceVal').textContent = m.prodPierce + ' 天';
+    document.getElementById('pierceVal').className = 'v ' + (m.prodPierce > 0 ? 'red' : 'green');
+    document.getElementById('rushCostVal').textContent = '€' + m.rushCost;
+
+    const shipVal = document.getElementById('shipVal');
+    const shipFormula = document.getElementById('shipFormula');
+
+    if (!m.complete) {
+      shipVal.textContent = '—';
+      shipFormula.textContent = `已排 ${state.sequence.length}/6 道工序，有效标准合计 ${m.std} 天；排满后计算正式出货周期。`;
+    } else {
+      shipVal.textContent = m.shipping + ' 天';
+      shipFormula.textContent = `${m.std}（有效标准合计） + ${m.prodBuffer}（生产缓冲） + ${m.prodPierce}（生产异常击穿） = ${m.shipping} 天`;
+    }
+
+    // 进度条
+    const meterFill = document.getElementById('meterFill');
+    const meterRight = document.getElementById('meterRight');
+    const maxMeter = Math.max(50, m.full + 5, m.shipping + 5);
+    const fillPct = m.complete ? clamp((m.shipping / maxMeter) * 100, 0, 100) : 0;
+
+    meterFill.style.width = fillPct + '%';
+    meterFill.className = 'meter-fill ' + alert.code;
+
+    // 修正35天红线位置：meter固定50天为满刻度，避免随 maxMeter 变化
+    const limit = document.querySelector('.meter-limit');
+    if (limit) limit.style.left = '70%'; // 35/50
+
+    meterRight.textContent = m.complete ? `${m.shipping}天 / 35天` : '待排满';
+
+    // 物流
+    document.getElementById('logiVal').textContent = state.logisticsDays + ' 天';
+
+    // 全链路
+    const fullVal = document.getElementById('fullVal');
+    const fullFormula = document.getElementById('fullFormula');
+    if (!m.complete) {
+      fullVal.textContent = '—';
+      fullFormula.textContent = '排满6道工序后计算客户签收全链路总周期。';
+    } else {
+      fullVal.textContent = m.full + ' 天';
+      fullFormula.textContent = `${m.shipping}（出货周期） + ${state.logisticsDays}（物流运输） + ${state.buffers.log}（物流缓冲） + ${m.pierce.log}（物流击穿） = ${m.full} 天`;
+    }
+
+    // 预警盒
+    const alertBox = document.getElementById('alertBox');
+    const alertDesc = document.getElementById('alertDesc');
+    const alertBadge = document.getElementById('alertBadge');
+
+    alertBox.className = 'alert-box ' + alert.cls;
+    alertBox.querySelector('strong').textContent = alert.title;
+    alertDesc.textContent = alert.desc + ' 处理方式：' + alert.strategy;
+    alertBadge.style.display = m.complete ? 'inline-block' : 'none';
+    alertBadge.textContent = alert.short;
+
+    // 结论摘要
+    const conclusion = document.getElementById('conclusionText');
+    if (!m.complete) {
+      conclusion.textContent = `当前供应商 ${m.sup.name}，已排 ${state.sequence.length}/6 道工序，有效标准合计 ${m.std} 天，生产缓冲 ${m.prodBuffer} 天。请先完成全部工序拼装，再进行35天交期审核。`;
+    } else {
+      const rushText = m.rushCount > 0 ? `已赶工 ${m.rushCount} 次，加急费 €${m.rushCost}` : '未赶工，加急费 €0';
+      conclusion.innerHTML =
+        `供应商 <strong>${m.sup.name}</strong>：有效标准合计 <strong>${m.std}天</strong>（${rushText}），生产缓冲合计 <strong>${m.prodBuffer}天</strong>，生产异常击穿 <strong>${m.prodPierce}天</strong>，预计出货周期 <strong>${m.shipping}天</strong>。对照公司35天要求：<strong class="alert-${alert.code}">${alert.title}</strong>。<br>` +
+        `全链路含物流运输 ${state.logisticsDays}天 + 物流缓冲 ${state.buffers.log}天 + 物流击穿 ${m.pierce.log}天，客户签收周期约 <strong>${m.full}天</strong>。`;
+    }
+
+    // 需确认问题
+    const qs = buildQuestions();
+    document.getElementById('questionList').innerHTML = qs.map(q => `<li>${q}</li>`).join('');
+
+    // 挑战
+    const c1 = m.complete && m.shipping <= REQUIREMENT;
+    const c2 = m.complete && m.prodPierce === 0;
+    const totalBuf = m.prodBuffer + state.buffers.log;
+    const c3 = m.complete && m.rushCount <= 3 && totalBuf >= 4;
+    const stars = [c1, c2, c3].filter(Boolean).length;
+
+    document.getElementById('stars').textContent = '★'.repeat(stars) + '☆'.repeat(3 - stars);
+    document.getElementById('challengeList').innerHTML = `
+      <li class="${c1 ? 'ok' : 'no'}">${c1 ? '✓' : '✗'} 出货周期 ≤ 35天（当前 ${m.complete ? m.shipping + '天' : '待排满'}）</li>
+      <li class="${c2 ? 'ok' : 'no'}">${c2 ? '✓' : '✗'} 生产异常击穿 = 0天（当前 ${m.prodPierce}天）</li>
+      <li class="${c3 ? 'ok' : 'no'}">${c3 ? '✓' : '✗'} 加急≤3次且总缓冲≥4天（当前加急 ${m.rushCount} 次，总缓冲 ${totalBuf} 天）</li>
+    `;
+  }
+
+  function renderAll() {
+    const m = getMetrics();
+    renderStatus(m);
+    renderSuppliers();
+    renderPool();
+    renderGantt(m);
+    renderRushList(m);
+    renderBuffers(m);
+    renderEvents(m);
+    renderCalc(m);
+  }
+
+  /* ========== 交互函数 ========== */
+  function setSupplier(code) {
+    if (!suppliers[code]) return;
+    state.supplier = code;
+
+    // 切换后截断超过新方案上限的赶工次数
+    processOrder.forEach(p => {
+      const max = maxRushOf(p.id);
+      state.rush[p.id] = Math.min(state.rush[p.id] || 0, max);
+    });
+
+    renderAll();
+  }
+
+  function addProcess(pid) {
+    if (state.sequence.includes(pid)) return;
+
+    const next = processOrder[state.sequence.length];
+    const fb = document.getElementById('feedback');
+
+    if (!next || pid !== next.id) {
+      fb.textContent = `顺序不对：下一步应当是「${next ? next.name : '已排满'}」。`;
+      const card = document.getElementById('card-' + pid);
+      if (card) {
+        card.classList.add('shake');
+        setTimeout(() => card.classList.remove('shake'), 320);
+      }
+      return;
+    }
+
+    fb.textContent = '';
+    state.sequence.push(pid);
+    state.rush[pid] = 0;
+    renderAll();
+  }
+
+  function undoLast() {
+    if (!state.sequence.length) return;
+    const id = state.sequence.pop();
+    state.rush[id] = 0;
+    document.getElementById('feedback').textContent = '';
+    renderAll();
+  }
+
+  function clearSequence() {
+    state.sequence = [];
+    processOrder.forEach(p => { state.rush[p.id] = 0; });
+    document.getElementById('feedback').textContent = '';
+    renderAll();
+  }
+
+  function fillAll() {
+    state.sequence = processOrder.map(p => p.id);
+    document.getElementById('feedback').textContent = '';
+    renderAll();
+  }
+
+  function rushProcess(pid) {
+    if (!state.sequence.includes(pid)) return;
+    const cur = state.rush[pid] || 0;
+    const max = maxRushOf(pid);
+    if (cur >= max || effectiveDays(pid) <= 1) return;
+    state.rush[pid] = cur + 1;
+    renderAll();
+  }
+
+  function restoreProcess(pid) {
+    if (!state.sequence.includes(pid)) return;
+    state.rush[pid] = 0;
+    renderAll();
+  }
+
+  function changeBuffer(cat, delta) {
+    const def = bufferDefs.find(b => b.id === cat);
+    if (!def) return;
+    state.buffers[cat] = clamp(state.buffers[cat] + delta, 0, def.max);
+    renderAll();
+  }
+
+  function changeLogistics(delta) {
+    state.logisticsDays = clamp(state.logisticsDays + delta, 3, 15);
+    renderAll();
+  }
+
+  function toggleEvent(id) {
+    state.events[id] = !state.events[id];
+    state.tip = '';
+    renderAll();
+  }
+
+  function clearEvents() {
+    eventDefs.forEach(e => { state.events[e.id] = false; });
+    state.tip = '';
+    renderAll();
+  }
+
+  function randomEvents() {
+    const inactive = eventDefs.filter(e => !state.events[e.id]);
+    if (!inactive.length) {
+      state.tip = '所有异常事件都已启用，可先清除部分事件。';
+      renderAll();
+      return;
+    }
+
+    const count = Math.min(inactive.length, Math.random() < 0.5 ? 1 : 2);
+    const picked = shuffle(inactive).slice(0, count);
+    picked.forEach(e => { state.events[e.id] = true; });
+    state.tip = `随机触发突发异常：${picked.map(e => e.name + '+' + e.days + '天').join('、')}。`;
+    renderAll();
+  }
+
+  function checkQuiz(correct) {
+    const fb = document.getElementById('quizFb');
+    if (correct) {
+      fb.style.color = '#2dd48f';
+      fb.textContent = '✅ 正确：出货周期 = 28 + 4 = 32天；客户签收全链路 = 32 + 7（物流运输） + 1（物流缓冲） = 40天。';
+    } else {
+      fb.style.color = '#ff8a94';
+      fb.textContent = '❌ 再算一次：出货周期只含生产6工序+生产缓冲=32天；全链路还要加物流运输7天和物流缓冲1天，共40天。';
+    }
+  }
+
+  /* ========== 预设场景 ========== */
+  const scenarios = {
+    baseline: {
+      supplier: 'A',
+      full: true,
+      buffers: { material: 2, prod: 1, qc: 1, log: 1 },
+      events: {},
+      logisticsDays: 7,
+      tip: '工单标准排期：A工厂标准28天+生产缓冲4天=32天，守住35天红线；全链路含物流缓冲约40天。'
+    },
+    peak: {
+      supplier: 'B',
+      full: true,
+      buffers: { material: 1, prod: 1, qc: 1, log: 1 },
+      events: { matDelay: true, peakCrowd: true, qcRework: true, logDelay: true },
+      logisticsDays: 7,
+      tip: '旺季爆单：B工厂标准38天本身已超35天，再叠加物料延迟、旺季拥挤、质检返工和物流延误，观察红色预警。'
+    },
+    rush: {
+      supplier: 'C',
+      full: true,
+      buffers: { material: 1, prod: 2, qc: 1, log: 1 },
+      events: { equipFail: true, logDelay: true },
+      logisticsDays: 6,
+      tip: '快反方案：C工厂标准19天，缓冲较充足，能吸收设备故障和部分物流延误，但采购与加急费用更高。'
+    },
+    drill: {
+      supplier: 'A',
+      full: true,
+      buffers: { material: 0, prod: 0, qc: 0, log: 1 },
+      events: { matDelay: true, qcRework: true },
+      logisticsDays: 7,
+      tip: '缓冲演练：当前生产异常共5天全部击穿。请调节物料/质检缓冲，使“生产异常击穿=0”且出货周期不超过35天。'
+    }
+  };
+
+  function applyScenario(key) {
+    const sc = scenarios[key];
+    if (!sc) return;
+
+    currentScenario = key;
+    state.supplier = sc.supplier;
+    state.sequence = sc.full ? processOrder.map(p => p.id) : [];
+    state.rush = {};
+    processOrder.forEach(p => { state.rush[p.id] = 0; });
+    state.buffers = { ...sc.buffers };
+    state.events = {};
+    eventDefs.forEach(e => { state.events[e.id] = !!sc.events[e.id]; });
+    state.logisticsDays = sc.logisticsDays;
+    state.tip = sc.tip || '';
+    document.getElementById('feedback').textContent = '';
+
+    document.querySelectorAll('.scenario-btn').forEach(b => {
+      b.classList.toggle('active', b.dataset.sc === key);
+    });
+
+    renderAll();
+  }
+
+  /* ========== 初始化 ========== */
+  document.querySelectorAll('.scenario-btn').forEach(btn => {
+    btn.addEventListener('click', () => applyScenario(btn.dataset.sc));
+  });
+
+  applyScenario('baseline');
+</script>
+</body>
+</html>
